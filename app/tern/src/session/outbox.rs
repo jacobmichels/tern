@@ -46,7 +46,7 @@ pub struct Outbox {
 	/// This machine's daemon asked for a restart since the view last
 	/// looked ([`Self::take_relaunch`]).
 	#[cfg(native)]
-	pub(super) relaunch:       bool,
+	pub(super) relaunch:       Option<super::relaunch::Restart>,
 	/// This machine's daemon said it stops for its user since the view last
 	/// looked ([`Self::take_quit`]).
 	#[cfg(native)]
@@ -236,11 +236,11 @@ impl Outbox {
 		std::mem::take(&mut self.plugin_effects)
 	}
 
-	/// Whether a restart was asked since the last call: the view starts
-	/// Tern again.
+	/// The restart asked since the last call, if any: the view starts Tern
+	/// again.
 	#[cfg(native)]
-	pub fn take_relaunch(&mut self) -> bool {
-		std::mem::take(&mut self.relaunch)
+	pub const fn take_relaunch(&mut self) -> Option<super::relaunch::Restart> {
+		self.relaunch.take()
 	}
 
 	/// Whether this machine's daemon said it stops for its user since the

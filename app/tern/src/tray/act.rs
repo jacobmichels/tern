@@ -333,7 +333,7 @@ fn after_launch(what: Show) -> Show {
 /// and the daemon becomes the build installed now (which starts a tray of
 /// its own; this one ends with its connection).
 fn update(client: &Client) {
-	match client.restart() {
+	match client.restart(None) {
 		Ok(Restarted { windows, failed, kept: None }) => {
 			tracing::info!(windows, failed, "the session daemon became the build installed now");
 		},

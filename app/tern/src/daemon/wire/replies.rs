@@ -560,7 +560,10 @@ pub enum Reply {
 	},
 	/// Tern restarts ([`Request::Restart`]): quit and start again as
 	/// installed, as Restart Tern does.
-	Relaunch,
+	Relaunch {
+		/// The executable to start; `None`: the one the window finds itself.
+		exe: Option<String>,
+	},
 	/// The answer to [`Request::Restart`] `id`.
 	Restart {
 		/// The request.
