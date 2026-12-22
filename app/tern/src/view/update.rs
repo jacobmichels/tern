@@ -31,7 +31,7 @@
 //! reinstalls it, skips the build it leaves until a newer one ships, and
 //! starts Tern again as Restart to Update does.
 
-use std::{convert::Infallible, fmt, str::FromStr};
+use std::{convert::Infallible, fmt, path::PathBuf, str::FromStr};
 
 use serde_json::{Value, json};
 use stencil_harness::{CommandError, Settle};
@@ -69,6 +69,8 @@ pub struct View {
 	/// Restart Tern or Restart to Update (which installed the build): the
 	/// quit starts Tern again ([`quitting`]).
 	relaunch:   Option<Relaunch>,
+	/// The executable `tern restart` named for that ([`relaunch`]).
+	exe:        Option<PathBuf>,
 	/// Automatic checks as the updater was last told.
 	auto:       bool,
 	/// The way back to the build the installed one replaced (or a
@@ -552,8 +554,12 @@ fn skipping(skipped: &Release) -> String {
 /// Restart Tern: quits this window (unsaved text journaled, programs left
 /// running in the session daemon) and starts Tern again, which reattaches
 /// to them.
-pub fn relaunch(app: &mut Tern) {
+///
+/// It starts `exe` when the daemon named one (`tern restart` of a build
+/// installed at a path of its own).
+pub fn relaunch(app: &mut Tern, exe: Option<PathBuf>) {
 	app.desktop.update.relaunch = Some(Relaunch::Restart);
+	app.desktop.update.exe = exe;
 	app.quit = true;
 	app.render();
 }
@@ -583,6 +589,7 @@ pub fn quitting(app: &Tern) {
 			}
 			(why, windows, update::Place::current())
 		}),
+		exe:      app.desktop.update.exe.clone(),
 	};
 	let job = finish.clone();
 	match stencil_thread::Builder::new("tern-update-quit", stencil_thread::Qos::User)
@@ -606,6 +613,8 @@ struct Finish {
 	/// Restart Tern or Restart to Update: why, the windows the new Tern
 	/// shows, and where.
 	relaunch: Option<(Relaunch, Vec<String>, update::Place)>,
+	/// The executable to start, when `tern restart` named one.
+	exe:      Option<PathBuf>,
 }
 
 impl Finish {
@@ -615,7 +624,7 @@ impl Finish {
 			tracing::error!(error = %message, "cannot install update");
 		}
 		if let Some((why, windows, place)) = self.relaunch
-			&& let Err(message) = update::relaunch(why, &windows, &place)
+			&& let Err(message) = update::relaunch(why, self.exe.as_deref(), &windows, &place)
 		{
 			tracing::error!(error = %message, "cannot relaunch application");
 		}

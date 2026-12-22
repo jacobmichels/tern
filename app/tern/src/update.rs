@@ -2589,7 +2589,8 @@ impl Place {
 /// for them, beside every window whose sessions it keeps with no window
 /// showing them (the first window hears of those whatever its key). A
 /// packaged Tern starts from where it is installed (the path
-/// an update takes), a development build from its own executable.
+/// an update takes), a development build from its own executable; a restart
+/// that names another build's executable (`exe`) starts that one.
 ///
 /// A process starts Tern again once, however often it is asked: a window
 /// that quits is replaced by one window. The new Tern is the only one that
@@ -2605,11 +2606,17 @@ impl Place {
 /// # Errors
 /// An update relaunch of a Tern that doesn't update itself, or the process
 /// could not start.
-pub fn relaunch(why: Relaunch, windows: &[String], place: &Place) -> Result<(), String> {
+pub fn relaunch(
+	why: Relaunch,
+	exe: Option<&Path>,
+	windows: &[String],
+	place: &Place,
+) -> Result<(), String> {
 	if RELAUNCHED.load(Ordering::Relaxed) {
 		return Ok(());
 	}
 	let exe = match (&*INSTALLATION, why) {
+		(_, Relaunch::Restart) if let Some(exe) = exe => exe.to_owned(),
 		(Ok(install), _) => install.exe.clone(),
 		(Err(reason), Relaunch::Update) => return Err(reason.clone()),
 		(Err(_), Relaunch::Restart) => std::env::current_exe().map_err(|e| {

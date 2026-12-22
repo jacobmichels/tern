@@ -13,6 +13,12 @@ versions (`src/changelog.rs`).
 
 ## Unreleased
 
+### Fixed
+
+#### Linux
+
+- `tern restart` kept running the old build after an update that installs at a new path, as Nix does; programs keep running
+
 ## 1.0.3
 
 ### Added

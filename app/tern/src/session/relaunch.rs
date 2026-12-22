@@ -10,11 +10,20 @@
 //! to show something ([`crate::daemon::client::Update::Show`],
 //! [`Outbox::take_shows`]).
 
+use std::path::PathBuf;
+
 use super::{
 	Session,
 	hosts::{HostId, LOCAL},
 };
 use crate::daemon::{client::Client, wire::Show};
+
+/// A restart this machine's daemon asked of the window.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Restart {
+	/// The executable to start; `None`: the one this window finds itself.
+	pub exe: Option<PathBuf>,
+}
 
 impl Session {
 	/// Has this machine's daemon, now and on every later attach, tell this
@@ -39,11 +48,11 @@ impl Session {
 		}
 	}
 
-	/// Host `host`'s daemon asked for a restart: only this machine's
-	/// restarts the window.
-	pub(super) const fn hear_relaunch(&mut self, host: HostId) {
+	/// Host `host`'s daemon asked for a restart, as `exe` when it names one:
+	/// only this machine's restarts the window.
+	pub(super) fn hear_relaunch(&mut self, host: HostId, exe: Option<PathBuf>) {
 		if host == LOCAL && self.daemon.relaunches {
-			self.out.relaunch = true;
+			self.out.relaunch = Some(Restart { exe });
 		}
 	}
 

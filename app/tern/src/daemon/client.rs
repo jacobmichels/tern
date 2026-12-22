@@ -560,8 +560,12 @@ pub enum Update {
 		conn: u64,
 	},
 	/// Tern restarts ([`wire::Reply::Relaunch`]; for a window that said it
-	/// starts again when asked, [`Client::offer_relaunch`]).
-	Relaunch,
+	/// starts again when asked, [`Client::offer_relaunch`]), as `exe` when
+	/// it names one.
+	Relaunch {
+		/// The executable to start instead of the one the window finds.
+		exe: Option<std::path::PathBuf>,
+	},
 	/// The restart a [`Update::Relaunch`] announced failed, with why
 	/// ([`wire::Reply::RestartFailed`]): the window stays.
 	RestartFailed(String),
@@ -2420,7 +2424,8 @@ impl Client {
 	/// Restarts Tern on this machine as it is installed now
 	/// ([`Request::Restart`], `tern restart`): the daemon's windows start
 	/// again (those that hang are ended), and the daemon becomes the build
-	/// installed where it started from when that changed. Returns once the
+	/// installed where it started from when that changed, else the one at
+	/// `exe`, if that is another. Returns once the
 	/// daemon answered, after the windows left or [`wire::RESTART_WAIT`]
 	/// passed, and, when it hands itself over, once it did (this connection
 	/// then closed).
@@ -2430,10 +2435,11 @@ impl Client {
 	/// not answer or hand over in time, or the connection drops before it
 	/// answered.
 	#[cfg(native)]
-	pub fn restart(&self) -> io::Result<Restarted> {
+	pub fn restart(&self, exe: Option<&Path>) -> io::Result<Restarted> {
 		let (tx, rx) = flume::unbounded();
 		let id = self.shared.subsystems().answers.insert(tx);
-		self.shared.send(&Request::Restart { id });
+		let exe = exe.map(|exe| exe.to_string_lossy().into_owned());
+		self.shared.send(&Request::Restart { id, exe });
 		let outcome = match rx.recv_timeout(wire::RESTART_WAIT + QUERY) {
 			Ok(Reply::Restart { windows, failed, kept: Some(why), .. }) => {
 				Ok(Restarted { windows, failed, kept: Some(why) })

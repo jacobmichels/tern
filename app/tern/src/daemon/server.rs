@@ -3061,7 +3061,7 @@ impl Daemon {
 					client.offers.controls = true;
 				}
 			},
-			Request::Restart { id } => self.restart(from, id),
+			Request::Restart { id, exe } => self.restart(from, id, exe),
 			Request::Shutdown { id, confirmed } => self.shutdown(from, id, confirmed),
 			Request::Show { id, what } => self.show(from, id, what),
 			Request::Relaunches => {

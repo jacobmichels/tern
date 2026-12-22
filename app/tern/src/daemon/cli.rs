@@ -1474,6 +1474,22 @@ fn mouse(args: &Args, action: &str, (col, row): (&str, &str)) -> Result<MouseArg
 /// handed it over.
 const RESTARTED: Duration = Duration::from_secs(10);
 
+/// The executable `tern restart` names to a daemon of protocol level
+/// `version`: this one, which a package manager that gives every build a path
+/// of its own (Nix) installed beside the daemon's instead of over it.
+///
+/// `None` where a window would not upgrade the daemon either: a development
+/// build never puts its checkout in the installed Tern's place, and an older
+/// Tern left on a shell's `PATH` never downgrades a newer daemon. Linux only:
+/// macOS ties the daemon to its app bundle, and Windows cannot upgrade it.
+fn this_build(version: u32) -> Option<std::path::PathBuf> {
+	let installs = cfg!(target_os = "linux") && crate::commit().is_some();
+	if !installs || version > wire::VERSION {
+		return None;
+	}
+	std::env::current_exe().ok()
+}
+
 /// `tern restart`: has this machine's daemon restart Tern
 /// ([`Client::restart`]) and says what restarted, or that no Tern runs.
 fn restart(json: bool) -> Result<ExitCode, Fail> {
@@ -1505,7 +1521,8 @@ fn restart(json: bool) -> Result<ExitCode, Fail> {
 	}
 	// An older daemon answers at once, with how many windows it told.
 	let counts = welcome.version >= wire::RELAUNCHED_LEVEL;
-	let Restarted { windows, failed, kept } = client.restart()?;
+	let Restarted { windows, failed, kept } =
+		client.restart(this_build(welcome.version).as_deref())?;
 	if kept.is_none() {
 		reconnect(&socket)?;
 	}

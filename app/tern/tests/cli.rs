@@ -520,7 +520,7 @@ fn hears_relaunch(window: &Client) {
 		window
 			.updates()
 			.into_iter()
-			.any(|u| matches!(u, Update::Relaunch))
+			.any(|u| matches!(u, Update::Relaunch { .. }))
 			.then_some(())
 	});
 }
@@ -617,6 +617,47 @@ fn restart_tells_the_windows_and_hands_the_daemon_a_build_installed_over_its_own
 	let again = json_of(&d.socket, &["restart", "--json"]);
 	assert_eq!(again["windows"], 0, "{again}");
 	assert_eq!(again["kept"], kept["kept"], "the installed executable is unchanged: {again}");
+}
+
+/// A package manager that gives every build a path of its own (Nix) leaves
+/// the file the daemon runs in place: a restart naming the new one moves the
+/// daemon there, its programs running on.
+#[test]
+#[cfg(target_os = "linux")]
+fn restart_moves_the_daemon_to_a_build_at_another_path() {
+	let dir = tempfile::tempdir().expect("temp dir");
+	let (old, new) = (dir.path().join("old-tern"), dir.path().join("new-tern"));
+	std::fs::copy(checkout::tern(), &old).expect("installs");
+	std::fs::copy(checkout::tern(), &new).expect("installs beside it");
+	let socket = dir.path().join("daemon.sock");
+	let child = Command::new(&old)
+		.args(["daemon", "--socket"])
+		.arg(&socket)
+		.env("SHELL", "/bin/sh")
+		.spawn()
+		.expect("the daemon starts");
+	let mut d = Daemon { child, socket };
+	let (window, _) = connect(&d.socket);
+	window.detach();
+	let block = ok(&d.socket, &["new", "session", "work", "--", "sleep", "60"]);
+	let program =
+		|| json_of(&d.socket, &["process", block.trim(), "--json"])["child"]["pid"].as_u64();
+	let running = program().expect("the running program's pid");
+	let image = |d: &Daemon| std::fs::read_link(format!("/proc/{}/exe", d.child.id()));
+
+	let restart = |exe: &Path| {
+		let (cli, _) = Client::connect_as(&d.socket, ClientKind::Cli, "").expect("a command line");
+		cli.restart(Some(exe)).expect("restarts")
+	};
+	assert!(restart(&old).kept.is_some(), "the build it runs");
+	assert_eq!(image(&d).expect("its executable"), old);
+	assert_eq!(restart(&new).kept, None);
+
+	let (window, _) = connect(&d.socket);
+	window.detach();
+	assert_eq!(image(&d).expect("its executable"), new);
+	assert_eq!(program(), Some(running), "the program kept running");
+	assert!(d.child.try_wait().expect("waits").is_none(), "the same process runs on");
 }
 
 /// One frame of a window: apply what its daemon sent, then publish its

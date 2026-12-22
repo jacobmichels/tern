@@ -262,7 +262,9 @@ impl From<&Request> for pb::Request {
 				Kind::ControlAnswer(request::ControlAnswer { call: *call, reply: reply.clone() })
 			},
 			Request::Controls => Kind::Controls(request::Controls {}),
-			Request::Restart { id } => Kind::Restart(request::Restart { id: *id }),
+			Request::Restart { id, exe } => {
+				Kind::Restart(request::Restart { id: *id, exe: exe.clone() })
+			},
 			Request::Relaunches => Kind::Relaunches(request::Relaunches {}),
 			Request::Blobs { pane, ids } => {
 				Kind::Blobs(request::Blobs { pane: *pane, ids: ids.clone() })
@@ -554,7 +556,7 @@ impl TryFrom<pb::Request> for Request {
 			Kind::Control(m) => Self::Control { id: m.id, line: m.line },
 			Kind::ControlAnswer(m) => Self::ControlAnswer { call: m.call, reply: m.reply },
 			Kind::Controls(_) => Self::Controls,
-			Kind::Restart(m) => Self::Restart { id: m.id },
+			Kind::Restart(m) => Self::Restart { id: m.id, exe: m.exe },
 			Kind::Relaunches(_) => Self::Relaunches,
 			Kind::Blobs(m) => Self::Blobs { pane: m.pane, ids: m.ids },
 			Kind::Sync(m) => Self::Sync { pane: m.pane, epoch: m.epoch, have: m.have },
@@ -923,7 +925,7 @@ impl From<&Reply> for pb::Reply {
 			Reply::Control { id, reply } => {
 				Kind::Control(reply::Control { id: *id, reply: reply.clone() })
 			},
-			Reply::Relaunch => Kind::Relaunch(reply::Relaunch {}),
+			Reply::Relaunch { exe } => Kind::Relaunch(reply::Relaunch { exe: exe.clone() }),
 			Reply::RestartFailed { error } => {
 				Kind::RestartFailed(reply::RestartFailed { error: error.clone() })
 			},
@@ -1191,7 +1193,7 @@ impl TryFrom<pb::Reply> for Reply {
 			Kind::Open(m) => Self::Open { id: m.id, reply: m.reply },
 			Kind::ControlCall(m) => Self::ControlCall { call: m.call, line: m.line },
 			Kind::Control(m) => Self::Control { id: m.id, reply: m.reply },
-			Kind::Relaunch(_) => Self::Relaunch,
+			Kind::Relaunch(m) => Self::Relaunch { exe: m.exe },
 			Kind::RestartFailed(m) => Self::RestartFailed { error: m.error },
 			Kind::Restart(m) => {
 				Self::Restart { id: m.id, windows: m.windows, failed: m.failed, kept: m.kept }

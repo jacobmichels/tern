@@ -707,7 +707,7 @@ impl Session {
 				#[cfg(native)]
 				relayed_opens: Vec::new(),
 				#[cfg(native)]
-				relaunch: false,
+				relaunch: None,
 				#[cfg(native)]
 				quit: false,
 				#[cfg(native)]

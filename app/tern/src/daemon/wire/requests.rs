@@ -620,7 +620,11 @@ pub enum Request {
 	/// [`Reply::Error`] answers `id` with why it could not.
 	Restart {
 		/// The question's id.
-		id: u64,
+		id:  u64,
+		/// The build to become when the daemon's own executable did not
+		/// change: one installed at a path of its own (a Nix store path)
+		/// never replaces the file the daemon started from.
+		exe: Option<String>,
 	},
 	/// This window starts Tern again when a restart asks (right after its
 	/// hello): only windows that said so get [`Reply::Relaunch`]es.
