@@ -165,6 +165,24 @@ impl Lifecycle {
 		self.exe.as_ref().map_err(Clone::clone)?.replaced()
 	}
 
+	/// Whether the file at `exe` is another build than the one this daemon
+	/// runs, which it can become: a package manager that gives every build a
+	/// path of its own never installs one over the daemon's.
+	#[cfg(unix)]
+	fn elsewhere(&self, exe: &str) -> bool {
+		self
+			.exe
+			.as_ref()
+			.is_ok_and(|own| own.differs(Path::new(exe)))
+	}
+
+	/// A daemon on Windows becomes no other build.
+	#[cfg(windows)]
+	#[expect(clippy::unused_self, reason = "the Unix `elsewhere`'s signature")]
+	const fn elsewhere(&self, _exe: &str) -> bool {
+		false
+	}
+
 	/// A daemon on Windows keeps its build: it cannot become another in
 	/// place.
 	#[cfg(windows)]
@@ -183,7 +201,11 @@ impl Daemon {
 	/// hears at once how many were told). Only a command line or the tray
 	/// on this machine may, one restart at a time and none while the daemon
 	/// stops.
-	pub(super) fn restart(&mut self, from: u64, id: u64) {
+	///
+	/// When no build was installed over the daemon's, `exe` is the one to
+	/// become, if it is another ([`Lifecycle::elsewhere`]): the windows are
+	/// told to start it too, as each knows only the path it started from.
+	pub(super) fn restart(&mut self, from: u64, id: u64, exe: Option<String>) {
 		let may = self
 			.clients
 			.get(&from)
@@ -204,10 +226,13 @@ impl Daemon {
 			.filter(|(_, c)| c.conn.ready && c.offers.relaunches)
 			.map(|(&conn, _)| conn)
 			.collect();
-		for &window in &windows {
-			self.send(window, &Reply::Relaunch);
-		}
 		let installed = self.life.installed();
+		let elsewhere = exe.filter(|exe| installed.is_err() && self.life.elsewhere(exe));
+		let installed = elsewhere.clone().map_or(installed, Ok);
+		let relaunch = Reply::Relaunch { exe: elsewhere };
+		for &window in &windows {
+			self.send(window, &relaunch);
+		}
 		tracing::info!(windows = windows.len(), kept = ?installed.as_ref().err(), "restarting Tern");
 		// A window running this daemon in its own process (for its panes)
 		// takes the daemon along as it restarts: the asker hears at once, as
@@ -555,6 +580,12 @@ impl Exe {
 			)),
 		}
 	}
+
+	/// Whether `path` names a file, and not the one this process started
+	/// from.
+	fn differs(&self, path: &Path) -> bool {
+		path.is_absolute() && path.is_file() && Stamp::of(path).is_ok_and(|file| file != self.file)
+	}
 }
 
 #[cfg(test)]
@@ -605,6 +636,51 @@ mod tests {
 		assert_eq!(exe.replaced(), Ok(path.to_string_lossy().into_owned()));
 		std::fs::remove_file(&path).expect("remove");
 		assert!(exe.replaced().is_err(), "nothing installed there");
+	}
+
+	/// A build at a path of its own (a Nix store path) leaves the daemon's
+	/// file as it was: the restart that names it has the daemon become it
+	/// and the windows start it.
+	#[test]
+	#[cfg(unix)]
+	fn a_restart_becomes_the_named_build_when_its_own_file_is_unchanged() {
+		let dir = tempfile::tempdir().expect("temp dir");
+		let (_wakeup, mut daemon) = daemon_in(dir.path());
+		let (old, new) = (dir.path().join("old-tern"), dir.path().join("new-tern"));
+		std::fs::write(&old, b"old build").expect("write");
+		std::fs::write(&new, b"new build").expect("write");
+		daemon.life.exe = Exe::at(old.clone());
+		let window = client(&mut daemon, 1, ClientKind::Window, None, true);
+		let cli = client(&mut daemon, 2, ClientKind::Cli, None, false);
+		let named = |path: &Path| Some(path.to_string_lossy().into_owned());
+
+		// The file it runs, or none, is no other build: it keeps its own.
+		for (id, exe) in [(1, named(&old)), (2, named(&dir.path().join("gone")))] {
+			daemon.note(Note::Request(2, Request::Restart { id, exe }));
+			assert_eq!(heard(&window), [Reply::Relaunch { exe: None }]);
+			daemon.restart_due(Instant::now() + RESTART_WAIT);
+			let replies = heard(&cli);
+			assert!(matches!(&replies[..], [Reply::Restart { kept: Some(_), .. }]), "{replies:?}");
+		}
+
+		daemon.note(Note::Request(2, Request::Restart { id: 3, exe: named(&new) }));
+		assert_eq!(heard(&window), [Reply::Relaunch { exe: named(&new) }]);
+		assert!(matches!(
+			daemon.life.under_way(),
+			Some(Then::Restart { installed: Ok(exe), .. }) if Some(exe) == named(&new).as_ref()
+		));
+		daemon.life.restarting = None;
+
+		// A build installed over its own comes first, for the windows too.
+		let staged = dir.path().join("staged");
+		std::fs::write(&staged, b"update").expect("write");
+		std::fs::rename(&staged, &old).expect("rename");
+		daemon.note(Note::Request(2, Request::Restart { id: 4, exe: named(&new) }));
+		assert_eq!(heard(&window), [Reply::Relaunch { exe: None }]);
+		assert!(matches!(
+			daemon.life.under_way(),
+			Some(Then::Restart { installed: Ok(exe), .. }) if Some(exe) == named(&old).as_ref()
+		));
 	}
 
 	/// Connection `conn` of `daemon` says hello as `kind` (with an
@@ -687,7 +763,7 @@ mod tests {
 
 		// Until it is gone it neither restarts nor becomes another build,
 		// which would serve again without the marker.
-		daemon.note(Note::Request(5, Request::Restart { id: 3 }));
+		daemon.note(Note::Request(5, Request::Restart { id: 3, exe: None }));
 		assert!(matches!(&heard(&script)[..], [Reply::Error { id: 3, .. }]));
 		daemon.note(Note::Request(1, upgrade(4)));
 		assert!(matches!(&heard(&first)[..], [Reply::Error { id: 4, .. }]));
@@ -907,9 +983,9 @@ mod tests {
 		let staged = dir.path().join("tern.new");
 		std::fs::write(&staged, b"new build").expect("write");
 		std::fs::rename(&staged, &path).expect("rename");
-		daemon.note(Note::Request(2, Request::Restart { id: 1 }));
+		daemon.note(Note::Request(2, Request::Restart { id: 1, exe: None }));
 		assert!(heard(&script).is_empty(), "it answers once the window left");
-		assert_eq!(heard(&window), [Reply::Relaunch]);
+		assert_eq!(heard(&window), [Reply::Relaunch { exe: None }]);
 
 		// The windows it told start Tern again, which would start the
 		// daemon again: the restart goes on, and nothing is held.
@@ -1038,16 +1114,16 @@ mod tests {
 		let cli = client(&mut daemon, 4, ClientKind::Cli, None, false);
 
 		// A window may not restart Tern.
-		daemon.note(Note::Request(1, Request::Restart { id: 7 }));
+		daemon.note(Note::Request(1, Request::Restart { id: 7, exe: None }));
 		assert!(matches!(&heard(&relaunching)[..], [Reply::Error { id: 7, .. }]));
 
 		// In process the daemon has nothing to become: the windows restart
 		// alone, and the command line hears once the window left.
-		daemon.note(Note::Request(4, Request::Restart { id: 8 }));
-		assert_eq!(heard(&relaunching), [Reply::Relaunch]);
+		daemon.note(Note::Request(4, Request::Restart { id: 8, exe: None }));
+		assert_eq!(heard(&relaunching), [Reply::Relaunch { exe: None }]);
 		assert!(heard(&staying).is_empty(), "it never said it relaunches");
 		assert!(heard(&network).is_empty(), "another machine's window");
-		daemon.note(Note::Request(4, Request::Restart { id: 9 }));
+		daemon.note(Note::Request(4, Request::Restart { id: 9, exe: None }));
 		assert!(matches!(&heard(&cli)[..], [Reply::Error { id: 9, .. }]), "one at a time");
 		daemon.restart_due(Instant::now());
 		assert!(heard(&cli).is_empty(), "the window is still there");
@@ -1070,8 +1146,8 @@ mod tests {
 			let staged = dir.path().join("tern.new");
 			std::fs::write(&staged, b"new build").expect("write");
 			std::fs::rename(&staged, &path).expect("rename");
-			daemon.note(Note::Request(4, Request::Restart { id: 10 }));
-			assert_eq!(heard(&relaunching), [Reply::Relaunch]);
+			daemon.note(Note::Request(4, Request::Restart { id: 10, exe: None }));
+			assert_eq!(heard(&relaunching), [Reply::Relaunch { exe: None }]);
 			daemon.restart_due(Instant::now());
 			assert!(heard(&cli).is_empty(), "the window is still there");
 			daemon.note(Note::Gone(5));
@@ -1107,9 +1183,9 @@ mod tests {
 			.spawn()
 			.expect("sleep starts");
 		daemon.clients.get_mut(&2).expect("window 2").conn.pid = Some(stuck.id());
-		daemon.note(Note::Request(3, Request::Restart { id: 4 }));
-		assert_eq!(heard(&leaving), [Reply::Relaunch]);
-		assert_eq!(heard(&hung), [Reply::Relaunch]);
+		daemon.note(Note::Request(3, Request::Restart { id: 4, exe: None }));
+		assert_eq!(heard(&leaving), [Reply::Relaunch { exe: None }]);
+		assert_eq!(heard(&hung), [Reply::Relaunch { exe: None }]);
 		daemon.note(Note::Gone(1));
 		daemon.restart_due(Instant::now());
 		assert!(heard(&cli).is_empty(), "window 2 still has time");

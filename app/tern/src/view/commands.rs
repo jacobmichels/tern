@@ -3072,7 +3072,7 @@ impl Command {
 				match self {
 					Self::RestartToUpdate => super::update::restart(app),
 					Self::GoBackToPreviousVersion => super::update::go_back(app),
-					Self::RestartTern => super::update::relaunch(app),
+					Self::RestartTern => super::update::relaunch(app, None),
 					_ => super::update::check(app),
 				}
 			},

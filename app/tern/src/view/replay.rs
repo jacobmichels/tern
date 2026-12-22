@@ -238,7 +238,7 @@ const fn played(reply: &Reply) -> bool {
 			| Reply::Recorded { .. }
 			| Reply::LayoutSwapped { .. }
 			| Reply::Quit
-			| Reply::Relaunch
+			| Reply::Relaunch { .. }
 			| Reply::ControlCall { .. }
 	)
 }
