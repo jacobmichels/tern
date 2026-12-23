@@ -39,10 +39,14 @@
       toolchainOf =
         toolchainSet:
         let
-          toolchain = toolchainSet.fromToolchainName {
-            name = rustToolchain.channel;
-            sha256 = rustToolchainSha256;
-          };
+          # Fetched during evaluation, not by a derivation: configurations that
+          # disable import-from-derivation can then use this flake.
+          toolchain = toolchainSet.fromManifestFile (
+            builtins.fetchurl {
+              url = "https://static.rust-lang.org/dist/${removePrefix "nightly-" rustToolchain.channel}/channel-rust-nightly.toml";
+              sha256 = rustToolchainSha256;
+            }
+          );
           expectedDate = removePrefix "nightly-" rustToolchain.channel;
         in
         assert assertMsg (expectedDate == rustToolchain.channel || toolchain.manifest.date == expectedDate)
