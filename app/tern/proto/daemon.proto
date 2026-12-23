@@ -713,7 +713,7 @@ message Request {
   // executable changed on disk since it started (the answer's `kept`
   // unset), the daemon then becomes that build in place, as `Upgrade`
   // does: the connection closes, or `Reply.Error` with `id` says why it
-  // could not. `exe` (level 93) is the build to become when that
+  // could not. `exe` (strata only) is the build to become when that
   // executable did not change: one installed at a path of its own.
   message Restart {
     uint64 id = 1;
@@ -1731,7 +1731,7 @@ message Reply {
     string reply = 2;
   }
   // Tern restarts (`Request.Restart`): quit and start again as installed,
-  // as Restart Tern does. `exe` (level 93): the executable to start, unset
+  // as Restart Tern does. `exe` (strata only): the executable to start, unset
   // for the one the window finds itself.
   message Relaunch {
     optional string exe = 1;
