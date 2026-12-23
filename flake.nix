@@ -55,6 +55,7 @@
           toolchain = (toolchainOf fenix.packages.${pkgs.stdenv.buildPlatform.system}).minimalToolchain;
         in
         pkgs.callPackage ./nix/package.nix {
+          buildCommit = self.rev or "";
           rustPlatform = pkgs.makeRustPlatform {
             cargo = toolchain;
             rustc = toolchain;

@@ -22,6 +22,7 @@
   webkitgtk_4_1 ? null,
   apple-sdk_15 ? null,
   withWebkit ? true,
+  buildCommit ? "",
 }:
 let
   inherit (lib.lists)
@@ -135,7 +136,9 @@ buildRustPackage (finalAttrs: {
 
   env = {
     CARGO_INCREMENTAL = "0";
-    # Leave TERN_BUILD_COMMIT unset to disable self-updates.
+    # `tern restart` moves to a build at another path only when it carries a
+    # commit. Turn self-updates off in settings.json (auto_update).
+    TERN_BUILD_COMMIT = buildCommit;
     TERN_VERSION = finalAttrs.version;
   };
 
