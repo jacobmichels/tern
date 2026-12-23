@@ -201,16 +201,13 @@ use super::*;
 /// 91: [`ClientInfo::controls`] in [`Inspect`] ([`CONTROL_WINDOWS_LEVEL`]).
 /// 92: local windows learn their live PTY children in [`Reply::Synced`]
 /// ([`CHILD_PID_LEVEL`]).
-/// 93: [`Request::Restart`] and [`Reply::Relaunch`] name the executable of a
-/// build installed at a path of its own. Older peers skip it and restart as
-/// the build at the path they know.
 ///
 /// Bumped when a message, a field or a value is added, or a peer starts
 /// relying on new behavior, never a gate: peers of different levels serve
 /// each other, skipping what they do not know (the compatibility notes in
 /// `proto/daemon.proto`), and a window compares the daemon's to tell the
 /// user it is behind.
-pub const VERSION: u32 = 93;
+pub const VERSION: u32 = 92;
 
 /// The first level whose local windows receive a pane's live PTY child PID.
 pub const CHILD_PID_LEVEL: u32 = 92;
